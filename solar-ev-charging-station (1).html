@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PLC Solar Dual-Port Charging Station</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; font-family: "Segoe UI", Roboto, Arial, sans-serif; color: #1d2733; }
+  body { background: radial-gradient(ellipse at 50% 35%, #ffffff 0%, #e6e9ee 55%, #c9ced6 100%); }
+  canvas.webgl { display: block; touch-action: none; }
+  header { position: fixed; top: 0; left: 0; right: 0; padding: 10px 16px; text-align: center; pointer-events: none;
+           background: linear-gradient(rgba(255,255,255,.92), rgba(255,255,255,0)); }
+  header h1 { font-size: clamp(12px, 1.6vw, 19px); font-weight: 700; }
+  header p { font-size: clamp(10px, 1.1vw, 13px); color: #5b6675; }
+  #bar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center;
+         width: max-content; max-width: calc(100% - 16px); padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.9);
+         border: 1px solid #d5dae2; box-shadow: 0 10px 30px rgba(20,30,50,.18); backdrop-filter: blur(10px); z-index: 20; }
+  button { font: inherit; font-size: 13px; font-weight: 600; padding: 8px 13px; border-radius: 9px; border: 1px solid #c8ced8; background: #fff; color: #1d2733; cursor: pointer; }
+  button:hover { background: #eef3fb; border-color: #8fb0e0; }
+  button.primary { background: #1565c0; border-color: #1565c0; color: #fff; }
+  button.on { background: #e3efff; border-color: #1565c0; color: #0d47a1; }
+  .slider { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; }
+  .slider input { width: 130px; accent-color: #1565c0; }
+  .slider output { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+  #card { position: fixed; z-index: 30; width: 300px; max-width: calc(100vw - 16px); background: rgba(255,255,255,.97); border: 1px solid #cfd6e0; border-radius: 12px;
+          box-shadow: 0 14px 40px rgba(15,25,45,.24); padding: 12px 14px; display: none; pointer-events: none; }
+  #card.pinned { pointer-events: auto; border-color: #1565c0; }
+  #card h2 { font-size: 14px; line-height: 1.3; padding-right: 22px; }
+  #card h3 { font-size: 10px; letter-spacing: .08em; color: #1565c0; margin: 9px 0 2px; }
+  #card p { font-size: 12.5px; line-height: 1.45; }
+  #card .assumed { color: #7a5b00; background: #fff6d8; border-radius: 6px; padding: 4px 7px; margin-top: 5px; font-size: 11.5px; }
+  #card .hint { font-size: 11px; color: #7b8595; margin-top: 9px; }
+  #card .close { position: absolute; top: 7px; right: 7px; padding: 0 7px; font-size: 15px; display: none; }
+  #card.pinned .close { display: block; }
+  #card .action { margin-top: 10px; width: 100%; display: none; }
+  #card.pinned .action.show { display: block; }
+  #pins { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  .pin { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; padding: 0; pointer-events: auto;
+         background: #1565c0; color: #fff; border: 2px solid #fff; font-size: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+  .pin:hover { background: #ff8f00; border-color: #fff; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; font-weight: 600; color: #4a5566; padding: 24px; text-align: center; }
+  @media (max-width: 700px) {
+    .slider input { width: 90px; }
+    button { font-size: 12px; padding: 7px 9px; }
+    .pin { width: 18px; height: 18px; margin: -9px 0 0 -9px; font-size: 9px; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="loading">Loading 3D model… (an internet connection is needed to load Three.js)</div>
+<header>
+  <h1>PLC-Based Solar-Assisted Dual-Port Charging Station for Electric Bicycles and Electric Tricycles</h1>
+  <p>1000 W × 1800 H × 600 D mm · Hover or tap any component · Click the door to open or close · Telemetry is simulated</p>
+</header>
+<div id="pins"></div>
+<div id="card" role="dialog" aria-live="polite">
+  <button class="close" aria-label="Close">×</button>
+  <h2></h2>
+  <h3>TECHNICAL RATING / SPECIFICATION</h3>
+  <p class="spec"></p>
+  <p class="assumed"></p>
+  <h3>ROLE IN THE SYSTEM</h3>
+  <p class="role"></p>
+  <button class="action"></button>
+  <div class="hint"></div>
+</div>
+<nav id="bar">
+  <button id="btnDoor" class="primary">Open Door</button>
+  <label class="slider">Door <input id="angle" type="range" min="0" max="115" value="0" step="1"><output id="angleOut">0°</output></label>
+  <button id="btnClosed">Closed Front View</button>
+  <button id="btnOpen">Open Interior View</button>
+  <button id="btnReset">Reset Camera</button>
+  <button id="btnPins" class="on" aria-pressed="true">Hide Component Pins</button>
+</nav>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+/* Units: 1 = 1000 mm. Origin at floor, cabinet centred on X/Z, front faces +Z. */
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const MAX_DOOR = 115;
+
+// ---------- renderer, scene, lights ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.domElement.className = 'webgl';
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 40);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.minDistance = 0.5;
+controls.maxDistance = 14;
+controls.maxPolarAngle = Math.PI * 0.52;
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8d929b, 0.35));
+const key = new THREE.DirectionalLight(0xfff4e8, 1.7);
+key.position.set(-1.6, 3.6, 3.2);
+key.target.position.set(0, 0.9, 0);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -1.8, right: 1.8, top: 2, bottom: -1.8, near: 1, far: 9 });
+key.shadow.bias = -0.0002;
+key.shadow.normalBias = 0.006;
+key.shadow.radius = 5;
+scene.add(key, key.target);
+const fill = new THREE.DirectionalLight(0xdce8ff, 0.45);
+fill.position.set(2.5, 1.4, 2.5);
+scene.add(fill);
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.ShadowMaterial({ opacity: 0.2 }));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// ---------- textures & materials ----------
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+// fine orange-peel grain for powder coat
+const grain = canvasTex(256, 256, (g, w, h) => {
+  const d = g.createImageData(w, h);
+  for (let i = 0; i < d.data.length; i += 4) {
+    const v = 110 + Math.random() * 36;
+    d.data.set([v, v, v, 255], i);
+  }
+  g.putImageData(d, 0, 0);
+});
+grain.colorSpace = THREE.NoColorSpace;
+grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
+grain.repeat.set(5, 8);
+
+const std = (color, roughness = 0.5, metalness = 0, extra = {}) =>
+  new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
+
+const M = {
+  coat: std(0xf4f5f7, 0.5, 0.08, { bumpMap: grain, bumpScale: 0.6, envMapIntensity: 0.7 }),
+  coatIn: std(0xe6e8eb, 0.6, 0.08, { envMapIntensity: 0.55 }),
+  plate: std(0xc9ced4, 0.45, 0.55),
+  steel: std(0xc3c8ce, 0.3, 0.9),
+  galv: std(0xb4bbc2, 0.42, 0.85),
+  darkSteel: std(0x5c636b, 0.4, 0.8),
+  copper: std(0xf0a070, 0.3, 0.9, { emissive: 0x2a0f04 }),
+  brass: std(0xc9a24a, 0.35, 0.9),
+  rubber: std(0x141517, 0.85, 0),
+  cable: std(0x17181a, 0.55, 0.05),
+  black: std(0x1c1e22, 0.45, 0.1),
+  charcoal: std(0x34383f, 0.5, 0.15),
+  white: std(0xeceeef, 0.4, 0),
+  plcGrey: std(0x565f6a, 0.45, 0.15),
+  duct: std(0x8d949c, 0.6, 0),
+  red: std(0xc4202a, 0.38, 0),
+  yellow: std(0xf5c400, 0.4, 0),
+  blue: std(0x1468c0, 0.38, 0),
+  orange: std(0xee7a14, 0.4, 0),
+  brown: std(0x7a4522, 0.5, 0),
+  tbGrey: std(0xa9afb6, 0.45, 0),
+  ledG: std(0x38ff70, 0.3, 0, { emissive: 0x12e052, emissiveIntensity: 1.6 }),
+};
+const gyTex = canvasTex(64, 8, (g) => {
+  g.fillStyle = '#1f9d3a'; g.fillRect(0, 0, 64, 8);
+  g.fillStyle = '#f4d000'; g.fillRect(0, 0, 30, 8);
+});
+gyTex.wrapS = gyTex.wrapT = THREE.RepeatWrapping;
+gyTex.repeat.set(9, 1);
+M.gnd = std(0xffffff, 0.45, 0, { map: gyTex });
+const WIRE = { red: M.red, black: M.cable, blue: M.blue, brown: M.brown, gnd: M.gnd };
+
+// ---------- geometry helpers ----------
+function mesh(geo, mat, parent, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.castShadow = m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+function box(p, w, h, d, mat, x, y, z, r = 0) {
+  const rad = Math.min(r, w / 2.1, h / 2.1, d / 2.1);
+  return mesh(rad > 0 ? new RoundedBoxGeometry(w, h, d, 2, rad) : new THREE.BoxGeometry(w, h, d), mat, p, x, y, z);
+}
+// axis: 'x' | 'y' | 'z'
+function cyl(p, r, len, mat, x, y, z, axis = 'y', seg = 28, r2 = r) {
+  const m = mesh(new THREE.CylinderGeometry(r2, r, len, seg), mat, p, x, y, z);
+  if (axis === 'x') m.rotation.z = -Math.PI / 2;
+  if (axis === 'z') m.rotation.x = Math.PI / 2;
+  return m;
+}
+function tube(p, pts, r, mat, seg = 40, radial = 8) {
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+  return mesh(new THREE.TubeGeometry(curve, seg, r, radial, false), mat, p);
+}
+// flat printed face (front faces +Z)
+function decal(p, w, h, x, y, z, draw, px = 1600, opts = {}) {
+  const tex = canvasTex(Math.round(w * px), Math.round(h * px), draw);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75, envMapIntensity: 0.35, transparent: true, ...opts });
+  const m = mesh(new THREE.PlaneGeometry(w, h), mat, p, x, y, z);
+  m.castShadow = false;
+  return m;
+}
+function text(g, str, x, y, size, color = '#111', weight = 700, maxW) {
+  g.fillStyle = color;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = `${weight} ${size}px "Segoe UI", Arial, sans-serif`;
+  g.fillText(str, x, y, maxW);
+}
+function tag(p, str, w, h, x, y, z, bg = '#eef0f2', fg = '#111') {
+  return decal(p, w, h, x, y, z, (g, W, H) => {
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    const lines = str.split('\n');
+    lines.forEach((l, i) => text(g, l, W / 2, H * (i + 0.5) / lines.length, H / lines.length * 0.7, fg, 700, W * 0.94));
+  });
+}
+
+// ---------- component registry (pop-ups + pins) ----------
+const components = [];
+function part(parent, info, pinPos) {
+  const g = new THREE.Group();
+  g.userData.info = info;
+  parent.add(g);
+  if (pinPos) {
+    const a = new THREE.Object3D();
+    a.position.copy(pinPos);
+    g.add(a);
+    components.push({ group: g, anchor: a, info });
+  }
+  return g;
+}
+const I = (title, spec, role, assumed) => ({ title, spec, role, assumed });
+
+// ==================================================================
+// 1. ENCLOSURE
+// ==================================================================
+const cab = part(scene, I('Freestanding Steel Enclosure', '1000 W × 1800 H × 600 D mm overall, powder-coated sheet steel, light grey #F4F5F7', 'Houses and protects all power, control and metering equipment.', 'Suggested for outdoor use: IP54 or better, with a rain hood.'), V(-0.46, 1.74, 0.31));
+
+box(cab, 1.0, 1.7, 0.02, M.coat, 0, 0.95, -0.29, 0.005);       // back
+box(cab, 0.022, 1.7, 0.59, M.coat, -0.489, 0.95, 0.0, 0.006);  // left
+box(cab, 0.022, 1.7, 0.59, M.coat, 0.489, 0.95, 0.0, 0.006);   // right
+box(cab, 1.0, 0.022, 0.59, M.coat, 0, 1.789, 0.0, 0.006);      // roof
+box(cab, 1.0, 0.022, 0.59, M.coat, 0, 0.111, 0.0, 0.006);      // floor
+// front return flange
+for (const s of [-1, 1]) box(cab, 0.022, 1.66, 0.012, M.coatIn, s * 0.467, 0.95, 0.287);
+for (const y of [0.133, 1.767]) box(cab, 0.956, 0.022, 0.012, M.coatIn, 0, y, 0.287);
+
+const plinth = part(scene, I('Recessed Base Plinth', '100 mm high steel plinth, set back from the cabinet faces', 'Raises the cabinet above splash and ground water and gives anchor-bolt access.'), V(0.4, 0.05, 0.29));
+box(plinth, 0.95, 0.1, 0.55, M.coatIn, 0, 0.05, -0.005, 0.004);
+box(plinth, 0.86, 0.004, 0.004, M.darkSteel, 0, 0.083, 0.271);
+for (const x of [-0.42, 0.42]) cyl(plinth, 0.009, 0.006, M.steel, x, 0.045, 0.272, 'z', 6);
+
+// ---------- top conduits ----------
+function conduit(x, label, info) {
+  const g = part(scene, info, V(x, 2.07, 0.05));
+  cyl(g, 0.036, 0.46, M.galv, x, 2.03, 0.0);
+  cyl(g, 0.052, 0.022, M.steel, x, 1.811, 0, 'y', 32);
+  cyl(g, 0.049, 0.032, M.steel, x, 1.838, 0, 'y', 6);
+  cyl(g, 0.043, 0.026, M.darkSteel, x, 1.866, 0, 'y', 32);
+  cyl(g, 0.040, 0.03, M.steel, x, 2.21, 0);
+  tag(g, label, 0.066, 0.05, x, 1.99, 0.0375);
+  // continuation inside the roof
+  cyl(g, 0.04, 0.025, M.steel, x, 1.765, 0, 'y', 6);
+}
+conduit(-0.33, 'SOLAR PV\nDC IN', I('SOLAR PV DC INPUT (2× 625–630 Wp)', 'Two PV modules, 625–630 Wp each (about 1.25 kWp), via galvanized conduit and metallic cable gland', 'Brings array DC power down to the PV isolator and MPPT controller.', 'String voltage depends on the module datasheet and series/parallel wiring.'));
+conduit(-0.18, '230V AC\n60 Hz GRID', I('230 V AC, 60 Hz UTILITY GRID', 'Single-phase utility supply via galvanized conduit and metallic cable gland', 'Backup and supplementary source when solar output is not enough.'));
+
+// ---------- side charging cables ----------
+const hookInfo = (s) => I(`${s} Cable Hook Bracket`, 'Silver metal bracket bolted to the side wall', 'Supports the coiled charging cable so it stays off the ground.');
+function sideCable(s, n) {
+  const side = n === 1 ? 'Left' : 'Right';
+  const info = I(`PORT ${n}: 48V DC 4A MAX — Permanently Tethered`, '48 V DC nominal, 4 A maximum (about 190–235 W), black flexible cable with LEV connector', `Charging lead for e-bike or e-tricycle on port ${n}.`, 'Match connector type and charge voltage to the vehicle battery chemistry.');
+  const hk = part(scene, hookInfo(side), V(s * 0.57, 1.24, 0.02));
+  box(hk, 0.012, 0.17, 0.07, M.steel, s * 0.506, 1.17, 0.02, 0.004);
+  box(hk, 0.14, 0.022, 0.06, M.steel, s * 0.575, 1.19, 0.02, 0.006);
+  box(hk, 0.02, 0.07, 0.06, M.steel, s * 0.645, 1.214, 0.02, 0.006);
+  for (const y of [1.11, 1.23]) cyl(hk, 0.008, 0.008, M.darkSteel, s * 0.515, y, 0.02, 'x', 6);
+
+  const g = part(scene, info, V(s * 0.65, 0.68, 0.1));
+  // coil
+  const pts = [], turns = 5;
+  for (let i = 0; i <= turns * 20; i++) {
+    const t = i / 20, a = t * Math.PI * 2, j = Math.floor(t);
+    pts.push(V(s * (0.585 + 0.05 * Math.sin(a) + (j - 2) * 0.008),
+               0.91 + (0.295 + 0.006 * Math.sin(j * 2.3)) * Math.cos(a),
+               0.02 + 0.095 * Math.sin(a) + (j - 2) * 0.011));
+  }
+  tube(g, pts, 0.0125, M.cable, 700, 10);
+  // supply tail down to gland
+  tube(g, [pts[0], V(s * 0.65, 1.1, -0.04), V(s * 0.665, 0.8, -0.02), V(s * 0.66, 0.46, 0.06), V(s * 0.61, 0.34, 0.1), V(s * 0.55, 0.38, 0.11), V(s * 0.52, 0.43, 0.11)], 0.0135, M.cable, 120, 10);
+  // lead to connector
+  tube(g, [pts[pts.length - 1], V(s * 0.6, 1.205, 0.1), V(s * 0.63, 1.12, 0.17), V(s * 0.62, 0.99, 0.19), V(s * 0.6, 0.915, 0.19)], 0.0125, M.cable, 60, 10);
+  // connector gun
+  const gun = new THREE.Group();
+  gun.position.set(s * 0.6, 0.83, 0.19);
+  gun.rotation.z = s * 0.12;
+  g.add(gun);
+  cyl(gun, 0.017, 0.05, M.rubber, 0, 0.082, 0);
+  box(gun, 0.058, 0.12, 0.052, M.black, 0, 0.002, 0, 0.022);
+  box(gun, 0.032, 0.07, 0.022, M.charcoal, -s * 0.032, 0.01, 0, 0.01);
+  cyl(gun, 0.033, 0.055, M.black, 0, -0.082, 0);
+  cyl(gun, 0.037, 0.012, M.charcoal, 0, -0.108, 0);
+  cyl(gun, 0.026, 0.02, M.rubber, 0, -0.123, 0);
+  for (const dx of [-0.01, 0.01]) cyl(gun, 0.004, 0.008, M.brass, dx, -0.135, 0);
+  tag(gun, `PORT ${n}`, 0.044, 0.018, 0, 0.02, 0.0265, '#1565c0', '#fff');
+
+  const gl = part(scene, I(`${side} Cable Gland — Port ${n}`, 'Metallic cable gland with strain relief', 'Seals the cable entry and stops pulls from reaching the internal terminals.'), V(s * 0.53, 0.43, 0.14));
+  cyl(gl, 0.034, 0.012, M.steel, s * 0.506, 0.43, 0.11, 'x');
+  cyl(gl, 0.03, 0.022, M.steel, s * 0.522, 0.43, 0.11, 'x', 6);
+  cyl(gl, 0.022, 0.024, M.darkSteel, s * 0.542, 0.43, 0.11, 'x');
+}
+sideCable(-1, 1);
+sideCable(1, 2);
+
+// ==================================================================
+// 2. DOOR (pivot on right front edge)
+// ==================================================================
+const doorPivot = new THREE.Group();
+doorPivot.position.set(0.5, 0, 0.3);
+scene.add(doorPivot);
+const doorInfo = I('Right-Hinged Front Door', 'Steel door, opens 0–115°, stiffener frame and rubber gasket', 'Carries the user interface and gives service access. Click the door to open or close it.');
+doorInfo.door = true;
+const door = part(doorPivot, doorInfo, V(-0.8, 0.25, 0.045));
+box(door, 0.996, 1.696, 0.034, M.coat, -0.5, 0.95, 0.019, 0.007);
+
+// gasket + stiffener frame (inner face)
+const gasket = part(doorPivot, I('Black Rubber Door Gasket', 'Continuous perimeter seal', 'Keeps dust and water out when the door is latched.'), V(-0.972, 1.4, -0.012));
+const stiff = part(doorPivot, I('Internal Door Stiffener Frame', 'Formed steel channel with mounting holes', 'Keeps the door flat and provides fixing points for wiring.'), V(-0.09, 1.7, -0.02));
+function ring(p, x0, x1, y0, y1, t, d, mat, z) {
+  box(p, x1 - x0, t, d, mat, (x0 + x1) / 2, y0 + t / 2, z, 0.003);
+  box(p, x1 - x0, t, d, mat, (x0 + x1) / 2, y1 - t / 2, z, 0.003);
+  box(p, t, y1 - y0 - 2 * t, d, mat, x0 + t / 2, (y0 + y1) / 2, z, 0.003);
+  box(p, t, y1 - y0 - 2 * t, d, mat, x1 - t / 2, (y0 + y1) / 2, z, 0.003);
+}
+ring(gasket, -0.98, -0.018, 0.122, 1.778, 0.017, 0.012, M.rubber, -0.004);
+ring(stiff, -0.945, -0.052, 0.158, 1.742, 0.032, 0.016, M.coatIn, -0.006);
+for (let y = 0.22; y < 1.7; y += 0.08) for (const x of [-0.929, -0.068]) cyl(stiff, 0.0045, 0.002, M.darkSteel, x, y, -0.0145, 'z', 10);
+
+// door lock rod (inner face, latch side)
+const rod = part(doorPivot, I('Multi-Point Locking Rod', 'Linkage driven by the left-side handle', 'Pulls the door tight at top and bottom to compress the gasket.'), V(-0.895, 0.75, -0.035));
+cyl(rod, 0.006, 1.46, M.steel, -0.895, 0.95, -0.022);
+for (const y of [0.24, 0.62, 1.34, 1.66]) { box(rod, 0.03, 0.035, 0.016, M.galv, -0.895, y, -0.022, 0.004); cyl(rod, 0.012, 0.014, M.black, -0.895, y, -0.032, 'z'); }
+box(rod, 0.045, 0.11, 0.02, M.black, -0.9, 1.0, -0.02, 0.006);
+
+// hinges
+const hinges = part(scene, I('Metallic Door Hinges (×3)', 'Steel pin hinges on the right edge', 'Support the door through its 0–115° swing.'), V(0.52, 1.04, 0.34));
+for (const y of [0.45, 1.04, 1.67]) {
+  box(hinges, 0.014, 0.09, 0.04, M.steel, 0.506, y, 0.282, 0.003);
+  cyl(hinges, 0.012, 0.044, M.steel, 0.509, y - 0.024, 0.31);
+  cyl(hinges, 0.012, 0.044, M.galv, 0.509, y + 0.024, 0.31);
+  cyl(hinges, 0.006, 0.104, M.darkSteel, 0.509, y, 0.31);
+  box(doorPivot.children[0], 0.04, 0.09, 0.006, M.steel, -0.016, y, 0.039, 0.002);
+}
+
+// latch handle
+const latchInfo = I('Left-Side Door Latch Handle', 'Vertical swing handle with key cylinder', 'Locks the door and restricts access to authorised service personnel. Click to open or close.');
+latchInfo.door = true; latchInfo.card = true;
+const latch = part(doorPivot, latchInfo, V(-0.93, 1.1, 0.07));
+box(latch, 0.052, 0.21, 0.018, M.black, -0.93, 1.0, 0.045, 0.008);
+box(latch, 0.026, 0.13, 0.018, M.charcoal, -0.93, 1.025, 0.062, 0.008);
+cyl(latch, 0.015, 0.012, M.steel, -0.93, 0.925, 0.058, 'z');
+box(latch, 0.003, 0.016, 0.002, M.black, -0.93, 0.925, 0.065);
+
+// ---------- door equipment builders (local: face toward +Z, origin on the door skin) ----------
+function nameplate(g) {
+  box(g, 0.58, 0.14, 0.004, M.steel, 0, 0, 0.002, 0.002);
+  decal(g, 0.565, 0.128, 0, 0, 0.0045, (c, W, H) => {
+    c.fillStyle = '#eef1f4'; c.fillRect(0, 0, W, H);
+    text(c, 'SOLAR-ASSISTED DUAL-PORT', W / 2, H * 0.2, H * 0.22, '#0e3f73', 800, W * 0.94);
+    text(c, 'CHARGING STATION —', W / 2, H * 0.46, H * 0.22, '#0e3f73', 800, W * 0.94);
+    text(c, 'PLC-BASED HYBRID SYSTEM (BATTERYLESS)', W / 2, H * 0.76, H * 0.16, '#222', 600, W * 0.94);
+  });
+  for (const x of [-0.272, 0.272]) for (const y of [-0.052, 0.052]) cyl(g, 0.005, 0.004, M.darkSteel, x, y, 0.006, 'z', 12);
+}
+const hmiCanvas = document.createElement('canvas');
+hmiCanvas.width = 800; hmiCanvas.height = 500;
+const hmiTex = new THREE.CanvasTexture(hmiCanvas);
+hmiTex.colorSpace = THREE.SRGBColorSpace;
+hmiTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+function hmi(g) {
+  box(g, 0.31, 0.23, 0.028, M.black, 0, 0, 0.014, 0.008);
+  box(g, 0.31, 0.022, 0.03, M.darkSteel, 0, -0.106, 0.015, 0.004);
+  const s = mesh(new THREE.PlaneGeometry(0.272, 0.17), new THREE.MeshBasicMaterial({ map: hmiTex, toneMapped: false }), g, 0, -0.002, 0.0287);
+  s.castShadow = false;
+  tag(g, 'SIEMENS', 0.07, 0.014, -0.095, 0.098, 0.0288, '#1c1e22', '#35c4c9');
+}
+let estopCaps = [];
+function estop(g) {
+  cyl(g, 0.062, 0.012, M.yellow, 0, 0, 0.006, 'z', 40);
+  decal(g, 0.122, 0.122, 0, 0, 0.0125, (c, W) => {
+    c.translate(W / 2, W / 2);
+    const arc = (str, start, dir) => [...str].forEach((ch, i) => {
+      c.save(); c.rotate(start + dir * i * 0.17); c.translate(0, -dir * W * 0.39);
+      text(c, ch, 0, 0, W * 0.09, '#111', 800); c.restore();
+    });
+    arc('EMERGENCY', -0.68, 1);
+    arc('STOP', 0.255, -1);
+  });
+  const cap = new THREE.Group(); g.add(cap);
+  cyl(cap, 0.022, 0.026, M.darkSteel, 0, 0, 0.025, 'z');
+  cyl(cap, 0.036, 0.016, M.red, 0, 0, 0.044, 'z', 40);
+  const dome = mesh(new THREE.SphereGeometry(0.036, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2), M.red, cap, 0, 0, 0.052);
+  dome.rotation.x = Math.PI / 2; dome.scale.y = 0.35;
+  estopCaps.push(cap);
+}
+function coinSlot(g, n) {
+  tag(g, `COIN SLOT ${n}`, 0.11, 0.028, 0, 0.13, 0.003);
+  box(g, 0.092, 0.2, 0.018, M.black, 0, 0, 0.009, 0.004);
+  box(g, 0.076, 0.183, 0.004, M.charcoal, 0, 0, 0.019, 0.002);
+  cyl(g, 0.027, 0.012, M.steel, 0, 0.048, 0.025, 'z');
+  box(g, 0.006, 0.038, 0.002, M.black, 0, 0.048, 0.032);
+  box(g, 0.052, 0.024, 0.012, M.blue, 0, -0.004, 0.027, 0.003);
+  decal(g, 0.074, 0.022, 0, -0.035, 0.0215, (c, W, H) => text(c, '₱1 · 5 · 10 · 20', W / 2, H / 2, H * 0.65, '#e8edf2', 700, W));
+  box(g, 0.012, 0.03, 0.002, M.rubber, 0, -0.065, 0.022);
+  for (const x of [-0.037, 0.037]) for (const y of [-0.09, 0.09]) cyl(g, 0.004, 0.003, M.steel, x, y, 0.0215, 'z', 8);
+}
+function vault(g) {
+  box(g, 0.25, 0.29, 0.085, M.coat, 0, 0, 0.0425, 0.008);
+  box(g, 0.228, 0.268, 0.006, M.coat, 0, 0, 0.087, 0.003);
+  box(g, 0.075, 0.007, 0.002, M.rubber, 0, 0.105, 0.091);
+  cyl(g, 0.017, 0.012, M.steel, -0.075, 0, 0.094, 'z');
+  box(g, 0.003, 0.017, 0.002, M.black, -0.075, 0, 0.101);
+  for (const y of [-0.08, 0.08]) cyl(g, 0.008, 0.045, M.steel, 0.122, y, 0.082);
+  tag(g, 'COIN VAULT', 0.1, 0.022, 0.015, -0.095, 0.0905);
+}
+const DOOR_PARTS = [
+  { y: 1.65, x: 0, build: nameplate, info: I('Top Header Nameplate', 'SOLAR-ASSISTED DUAL-PORT CHARGING STATION — PLC-BASED HYBRID SYSTEM (BATTERYLESS)', 'Identifies the station and its system type.'), pin: V(0.25, 0, 0.01) },
+  { y: 1.43, x: 0, build: hmi, info: I('Industrial Touchscreen HMI', 'Siemens-style 7″ panel, 24 V DC, PROFINET to the S7-1200', 'Shows PV voltage and current, grid status and both charging ports, and guides the user.', 'Panel size and model are assumed (e.g. KTP700 Basic).'), pin: V(0.14, 0.05, 0.04) },
+  { y: 1.21, x: 0, build: estop, info: Object.assign(I('Emergency Stop Button', 'Red mushroom head on yellow collar, latching, NC contact', 'Immediately stops charging outputs. Pin this card to try it.', 'Wire as a hardwired safety circuit, not only as a PLC input.'), { estop: true }), pin: V(0.055, 0.03, 0.05) },
+  { y: 0.97, x: -0.09, build: (g) => coinSlot(g, 1), info: I('COIN SLOT 1', 'Vertical coin acceptor for PHP 1 / 5 / 10 / 20, pulse output', 'Credits charging time to Port 1 through a PLC input.'), pin: V(-0.04, 0.05, 0.035) },
+  { y: 0.97, x: 0.09, build: (g) => coinSlot(g, 2), info: I('COIN SLOT 2', 'Vertical coin acceptor for PHP 1 / 5 / 10 / 20, pulse output', 'Credits charging time to Port 2 through a PLC input.'), pin: V(0.04, 0.05, 0.035) },
+  { y: 0.55, x: 0, build: vault, info: I('Lockable Coin Collection Vault', 'Steel box with key lock, mounted on the lower door', 'Secures collected coins from both acceptors.'), pin: V(0.12, 0.13, 0.095) },
+];
+const innerFace = new THREE.Group();
+doorPivot.add(innerFace);
+for (const d of DOOR_PARTS) {
+  const front = part(doorPivot, d.info, d.pin.clone().add(V(-0.5 + d.x, d.y, 0.036)));
+  const fg = new THREE.Group(); fg.position.set(-0.5 + d.x, d.y, 0.036); front.add(fg);
+  d.build(fg);
+  // inner face repeats the layout as drawn in the open-door reference
+  const back = part(innerFace, d.info, V(-0.5 - d.x - d.pin.x, d.y + d.pin.y, -d.pin.z - 0.005));
+  const bg = new THREE.Group(); bg.position.set(-0.5 - d.x, d.y, -0.001); bg.rotation.y = Math.PI; back.add(bg);
+  d.build(bg);
+}
+// document pocket label on inner face
+tag(stiff, 'WIRING DIAGRAM — SEE O&M MANUAL\nDISCONNECT PV + GRID BEFORE SERVICE', 0.2, 0.05, -0.19, 1.65, -0.001).rotation.y = Math.PI;
+
+// ---------- dynamic flexible conduit + bonding strap ----------
+const flexInfo = I('Flexible Corrugated Door Wire Conduit', 'Black corrugated sleeve', 'Protects HMI, E-stop and coin-acceptor wiring as the door swings.');
+const strapInfo = I('Cabinet-to-Door Ground Bonding Strap', 'Green/yellow protective conductor', 'Keeps the door earthed even though hinges are not a reliable earth path.', 'Size per the Philippine Electrical Code; 4–6 mm² is typical.');
+const flex = part(scene, flexInfo, V(0.45, 0.72, 0.28));
+const strap = part(scene, strapInfo, V(0.45, 0.24, 0.28));
+const flexMesh = mesh(new THREE.BufferGeometry(), M.cable, flex);
+const strapMesh = mesh(new THREE.BufferGeometry(), M.gnd, strap);
+for (const [p, y] of [[flex, 0.84], [strap, 0.31]]) {
+  box(p, 0.02, 0.045, 0.045, p === flex ? M.black : M.brass, 0.47, y, 0.2, 0.006);
+}
+function corrugated(curve, r, seg, radial) {
+  const geo = new THREE.TubeGeometry(curve, seg, r, radial, false);
+  const pos = geo.attributes.position, c = V(0, 0, 0), v = V(0, 0, 0);
+  for (let i = 0; i <= seg; i++) {
+    curve.getPointAt(i / seg, c);
+    const k = i % 2 ? 1.16 : 0.88;
+    for (let j = 0; j <= radial; j++) {
+      const n = i * (radial + 1) + j;
+      v.fromBufferAttribute(pos, n).sub(c).multiplyScalar(k).add(c);
+      pos.setXYZ(n, v.x, v.y, v.z);
+    }
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+function updateDoorLinks() {
+  doorPivot.updateMatrixWorld(true);
+  const link = (m, y, doorX, sag, r, ribbed) => {
+    const a = V(0.462, y, 0.2), b = doorPivot.localToWorld(V(doorX, y - 0.03, -0.024));
+    const c1 = V(0.39, y - sag, 0.27);
+    const c2 = doorPivot.localToWorld(V(doorX - 0.04, y - sag, -0.045));
+    const curve = new THREE.CubicBezierCurve3(a, c1, c2, b);
+    m.geometry.dispose();
+    m.geometry = ribbed ? corrugated(curve, r, 110, 12) : new THREE.TubeGeometry(curve, 50, r, 8, false);
+  };
+  link(flexMesh, 0.84, -0.13, 0.22, 0.019, true);
+  link(strapMesh, 0.31, -0.11, 0.14, 0.006, false);
+}
+
+// ==================================================================
+// 3. INTERIOR (backplate front face at z = BZ)
+// ==================================================================
+const BZ = -0.075;
+const bp = part(scene, I('Interior Mounting Backplate', 'Galvanized steel plate, about 900 × 1580 mm', 'Carries the DIN rails and wiring ducts.'));
+box(bp, 0.9, 1.6, 0.012, M.plate, 0, 0.935, BZ - 0.006);
+for (const x of [-0.43, 0.43]) for (const y of [0.15, 1.72]) { cyl(bp, 0.009, 0.2, M.steel, x, y, -0.18, 'z'); cyl(bp, 0.012, 0.006, M.darkSteel, x, y, BZ + 0.003, 'z', 6); }
+
+const ductInfo = I('Slotted PVC Wiring Duct', 'Grey slotted trunking, about 60 × 70 mm', 'Routes and separates wiring between rows. In the finished build, fit the snap-on covers.');
+const ducts = part(scene, ductInfo, V(-0.405, 1.0, BZ + 0.075));
+function duct(cx, cy, len, vertical) {
+  const g = new THREE.Group(); g.position.set(cx, cy, BZ); if (vertical) g.rotation.z = Math.PI / 2; ducts.add(g);
+  const W = 0.058, D = 0.07;
+  box(g, len, W, 0.006, M.duct, 0, 0, 0.003);
+  const n = Math.floor(len / 0.017);
+  const fingers = new THREE.InstancedMesh(new THREE.BoxGeometry(0.0105, 0.005, D), M.duct, n * 2);
+  const m4 = new THREE.Matrix4();
+  for (let i = 0; i < n; i++) {
+    const x = -len / 2 + (i + 0.5) * (len / n);
+    fingers.setMatrixAt(i * 2, m4.makeTranslation(x, W / 2, D / 2));
+    fingers.setMatrixAt(i * 2 + 1, m4.makeTranslation(x, -W / 2, D / 2));
+  }
+  fingers.castShadow = fingers.receiveShadow = true;
+  g.add(fingers);
+  for (const s of [-1, 1]) box(g, len, 0.008, 0.006, M.duct, 0, s * W / 2, D);
+  // wires lying inside
+  ['red', 'black', 'blue', 'brown', 'gnd'].forEach((c, i) => {
+    const off = -0.018 + i * 0.009;
+    const pts = [];
+    for (let k = 0; k <= 8; k++) pts.push(V(-len / 2 + 0.015 + (len - 0.03) * k / 8, off + Math.sin(k * 2.1 + i) * 0.003, 0.014 + (i % 3) * 0.008));
+    tube(g, pts, 0.0036, WIRE[c], 40, 6);
+  });
+}
+const DUCT_Y = [1.705, 1.37, 1.07, 0.77, 0.475, 0.17];
+DUCT_Y.forEach((y) => duct(0, y, 0.744, false));
+duct(-0.407, 0.937, 1.595, true);
+duct(0.407, 0.937, 1.595, true);
+
+const rails = part(scene, I('35 mm DIN Rail', 'TS35 top-hat rail, zinc-plated steel', 'Standard snap-on mounting for modular devices.'));
+for (const y of [1.535, 1.22, 0.92, 0.62, 0.375]) {
+  box(rails, 0.73, 0.035, 0.008, M.galv, 0, y, BZ + 0.004);
+  for (const s of [-1, 1]) box(rails, 0.73, 0.005, 0.014, M.steel, 0, y + s * 0.0175, BZ + 0.009);
+  for (let x = -0.35; x <= 0.36; x += 0.05) box(rails, 0.018, 0.007, 0.001, M.darkSteel, x, y, BZ + 0.0085);
+}
+
+// wires from a device edge into the neighbouring duct
+function leads(p, xs, edgeY, ductY, z, colors, r = 0.0042) {
+  const dir = Math.sign(ductY - edgeY);
+  xs.forEach((x, i) => {
+    const c = colors[i % colors.length];
+    tube(p, [V(x, edgeY - dir * 0.012, z), V(x, edgeY + dir * 0.016, z + 0.004), V(x + 0.003 * ((i % 3) - 1), (edgeY + ductY) / 2 + dir * 0.006, (z + BZ + 0.05) / 2), V(x, ductY - dir * 0.022, BZ + 0.045), V(x, ductY, BZ + 0.025)], r, WIRE[c], 24, 7);
+  });
+}
+const spread = (x, w, n) => Array.from({ length: n }, (_, i) => x - w / 2 + w * (i + 0.5) / n);
+
+// generic DIN device: stepped body, screws, wires to the ducts above and below
+function device(p, { x, y, w, h, d = 0.085, mat, top = [], bot = [], row }) {
+  box(p, w, h, d * 0.72, mat, x, y, BZ + 0.012 + d * 0.36, 0.004);
+  box(p, w - 0.004, h * 0.6, d, mat, x, y, BZ + 0.012 + d / 2, 0.005);
+  const z = BZ + 0.012 + d * 0.72;
+  for (const [list, s, dy] of [[top, 1, DUCT_Y[row]], [bot, -1, DUCT_Y[row + 1]]]) {
+    if (!list.length) continue;
+    const xs = spread(x, w * 0.88, list.length);
+    xs.forEach((sx) => {
+      cyl(p, Math.min(0.007, w / list.length * 0.3), 0.003, M.steel, sx, y + s * (h / 2 - 0.016), z + 0.001, 'z', 12);
+      box(p, 0.009, 0.0016, 0.001, M.darkSteel, sx, y + s * (h / 2 - 0.016), z + 0.003);
+    });
+    leads(p, xs, y + s * h / 2, dy, z - 0.02, list);
+  }
+  return BZ + 0.012 + d; // front face z
+}
+function lcd(p, w, h, x, y, z, lines, bg = '#9fd8b0', fg = '#0c2a16') {
+  box(p, w + 0.008, h + 0.008, 0.003, M.black, x, y, z + 0.0015, 0.002);
+  decal(p, w, h, x, y, z + 0.0035, (c, W, H) => {
+    c.fillStyle = bg; c.fillRect(0, 0, W, H);
+    lines.forEach((l, i) => text(c, l, W / 2, H * (i + 0.5) / lines.length, H / lines.length * 0.72, fg, 700, W * 0.92));
+  }, 2000, { emissive: 0xffffff, emissiveIntensity: 0.06 });
+}
+// breaker poles with toggles
+function poles(p, x, y, w, h, n, bodyMat, leverMat, z, label) {
+  const pw = w / n;
+  spread(x, w, n).forEach((px) => {
+    box(p, pw - 0.003, h * 0.36, 0.008, bodyMat, px, y, z + 0.003, 0.002);
+    box(p, pw * 0.42, 0.03, 0.022, leverMat, px, y + 0.008, z + 0.016, 0.003);
+  });
+  for (let i = 1; i < n; i++) box(p, 0.0016, h * 0.98, 0.002, M.darkSteel, x - w / 2 + i * pw, y, z - 0.0005);
+  tag(p, label, w * 0.9, 0.018, x, y - h * 0.26, z + 0.0012);
+}
+
+// ---- Row 1 ----
+{
+  const y = 1.537;
+  const iso = part(scene, I('PV DC ISOLATOR & TYPE 2 SPD', 'Red 3-pole assembly: DC-rated isolation and Type 2 surge protection', 'Disconnects the array for servicing and diverts lightning-induced surges to earth.', 'Voltage rating must exceed the string open-circuit voltage (e.g. 600 V DC).'), V(-0.31, y + 0.07, 0.04));
+  let z = device(iso, { x: -0.265, y, w: 0.12, h: 0.18, mat: M.red, top: ['red', 'black', 'gnd'], bot: ['red', 'black', 'gnd'], row: 0 });
+  spread(-0.265, 0.12, 3).forEach((px, i) => { box(iso, 0.03, 0.066, 0.006, M.red, px, y + 0.008, z, 0.002); box(iso, 0.012, 0.008, 0.002, i < 2 ? M.ledG : M.white, px, y + 0.026, z + 0.004); });
+  tag(iso, 'PV DC ISOLATOR\nTYPE 2 SPD', 0.11, 0.036, -0.265, y - 0.04, z + 0.001, '#f4f4f4', '#a1121b');
+
+  const mp = part(scene, I('HYBRID MPPT CONTROLLER (BATTERYLESS)', 'Black finned-heatsink unit with backlit LCD; 48 V DC output bus', 'Tracks the PV maximum power point and feeds the charging bus directly, with no storage battery.', 'Select one that is rated by its maker for battery-free operation, with PV input sized for about 1.25 kWp.'), V(-0.14, y + 0.09, 0.05));
+  z = device(mp, { x: -0.095, y, w: 0.14, h: 0.22, d: 0.09, mat: M.black, top: ['red', 'black', 'blue'], bot: ['red', 'black', 'red', 'black'], row: 0 });
+  for (const s of [-1, 1]) for (let i = 0; i < 14; i++) box(mp, 0.018, 0.006, 0.07, M.charcoal, -0.095 + s * 0.077, y - 0.097 + i * 0.015, BZ + 0.047);
+  lcd(mp, 0.09, 0.05, -0.095, y + 0.033, z, ['PV 96.4V  MPPT', 'OUT 54.2V 8.1A']);
+  for (let i = 0; i < 4; i++) cyl(mp, 0.007, 0.006, i ? M.tbGrey : M.red, -0.131 + i * 0.024, y - 0.017, z + 0.002, 'z');
+  tag(mp, 'HYBRID MPPT\nBATTERYLESS', 0.1, 0.034, -0.095, y - 0.048, z + 0.001, '#1c1e22', '#fff');
+
+  const plc = part(scene, I('SIEMENS SIMATIC S7-1200 PLC', 'CPU 1214C (14 DI, 10 DQ, 2 AI, PROFINET) with an I/O signal module', 'Brain of the station: counts coins, times each port, selects PV or grid support, handles faults and drives the HMI.', 'CPU variant (DC/DC/DC or DC/DC/Rly) and signal module model to be confirmed.'), V(0.05, y + 0.08, 0.045));
+  z = device(plc, { x: 0.092, y, w: 0.16, h: 0.17, d: 0.082, mat: M.plcGrey, top: ['blue', 'blue', 'brown', 'blue', 'black', 'blue', 'brown', 'blue'], bot: ['blue', 'black', 'blue', 'red', 'blue', 'black', 'blue', 'red'], row: 0 });
+  device(plc, { x: 0.211, y, w: 0.07, h: 0.17, d: 0.082, mat: M.plcGrey, top: ['blue', 'brown', 'blue'], bot: ['black', 'blue', 'black'], row: 0 });
+  tag(plc, 'SIEMENS', 0.062, 0.018, 0.048, y + 0.028, z + 0.001, '#565f6a', '#e9f6f7');
+  tag(plc, 'SIMATIC S7-1200\nCPU 1214C', 0.09, 0.036, 0.108, y - 0.018, z + 0.001, '#464e58', '#fff');
+  for (let i = 0; i < 8; i++) { box(plc, 0.006, 0.004, 0.002, M.ledG, 0.035 + i * 0.012, y - 0.045, z + 0.001); box(plc, 0.006, 0.004, 0.002, i % 3 ? M.ledG : M.tbGrey, 0.188 + i * 0.0065, y - 0.045, z + 0.001); }
+  tag(plc, 'I/O', 0.03, 0.016, 0.211, y + 0.02, z + 0.001, '#464e58', '#fff');
+  cyl(plc, 0.004, 0.003, M.ledG, 0.155, y + 0.028, z + 0.001, 'z');
+
+  const psu = part(scene, I('24V DC POWER SUPPLY (PSU)', 'DIN-rail supply, 230 V AC input, 24 V DC output', 'Powers the PLC, HMI, sensors, coin acceptors and relay.', 'About 2.5 A / 60 W assumed; confirm with a load budget. It runs from the grid side here, so decide what powers control during a grid outage.'), V(0.35, y + 0.075, 0.04));
+  z = device(psu, { x: 0.312, y, w: 0.08, h: 0.18, mat: M.white, top: ['brown', 'blue', 'gnd'], bot: ['red', 'black'], row: 0 });
+  tag(psu, '24V DC\nPOWER SUPPLY', 0.07, 0.044, 0.312, y + 0.018, z + 0.001);
+  cyl(psu, 0.004, 0.003, M.ledG, 0.295, y - 0.028, z + 0.001, 'z');
+  cyl(psu, 0.007, 0.004, M.orange, 0.328, y - 0.028, z + 0.001, 'z');
+}
+// ---- Row 2 ----
+{
+  const y = 1.22;
+  const meters = part(scene, I('TWO MULTIFUNCTION ENERGY METERS', 'DIN-rail digital meters with LCD: V, A, W, kWh', 'Record energy from the grid and from the solar side to show the solar contribution.', 'The PV-side meter must be a DC type. RS-485 Modbus to the PLC needs a CM 1241 module.'), V(-0.31, y + 0.08, 0.045));
+  [['GRID kWh', '001284.6', -0.255], ['PV kWh', '000931.2', -0.098]].forEach(([n, v, x]) => {
+    const z = device(meters, { x, y, w: 0.135, h: 0.17, d: 0.08, mat: M.white, top: ['red', 'black', 'brown', 'blue'], bot: ['red', 'black', 'brown', 'blue'], row: 1 });
+    lcd(meters, 0.1, 0.045, x, y + 0.012, z, [v, n]);
+    tag(meters, 'MULTIFUNCTION METER', 0.11, 0.016, x, y - 0.032, z + 0.001);
+  });
+  const sens = part(scene, I('DC VOLTAGE & CURRENT SENSORS (×3)', 'Blue isolated transducers, 24 V DC supply, analog output', 'Report PV / bus and port voltage and current to the PLC for control and protection.', 'CPU 1214C has only 2 onboard analog inputs (0–10 V), so the analog module must cover the rest.'), V(0.3, y + 0.075, 0.04));
+  ['PV', 'PORT 1', 'PORT 2'].forEach((n, i) => {
+    const x = 0.085 + i * 0.1;
+    const z = device(sens, { x, y, w: 0.068, h: 0.16, d: 0.065, mat: M.blue, top: ['red', 'black'], bot: ['blue', 'black', 'red'], row: 1 });
+    cyl(sens, 0.019, 0.004, M.steel, x, y + 0.008, z + 0.001, 'z');
+    cyl(sens, 0.012, 0.005, M.rubber, x, y + 0.008, z + 0.002, 'z');
+    tag(sens, `DC V/I\n${n}`, 0.056, 0.032, x, y - 0.033, z + 0.001, '#0e56a0', '#fff');
+  });
+}
+// ---- Row 3 ----
+{
+  const y = 0.92;
+  const cb = part(scene, I('AC/DC CIRCUIT BREAKERS', 'Multi-pole DIN MCBs', 'Overcurrent and short-circuit protection for the AC and DC branch circuits.', 'DC branches need DC-rated breakers; AC MCBs are not a substitute.'), V(-0.31, y + 0.07, 0.045));
+  let z = device(cb, { x: -0.25, y, w: 0.16, h: 0.17, d: 0.075, mat: M.white, top: ['brown', 'blue', 'red', 'black'], bot: ['brown', 'blue', 'red', 'black'], row: 2 });
+  poles(cb, -0.25, y, 0.16, 0.17, 4, M.white, M.blue, z, 'AC / DC MCB');
+  const spd = part(scene, I('AC SPD (Surge Protective Device)', 'Type 2, orange plug-in cartridges, 230 V AC', 'Clamps grid-side surges before they reach the electronics.'), V(-0.045, y + 0.07, 0.045));
+  z = device(spd, { x: -0.085, y, w: 0.12, h: 0.17, d: 0.075, mat: M.white, top: ['brown', 'blue', 'gnd'], bot: ['gnd', 'gnd', 'gnd'], row: 2 });
+  spread(-0.085, 0.12, 3).forEach((px) => { box(spd, 0.034, 0.11, 0.022, M.orange, px, y, z + 0.006, 0.004); box(spd, 0.014, 0.01, 0.002, M.ledG, px, y + 0.03, z + 0.018); });
+  tag(spd, 'AC SPD  TYPE 2', 0.108, 0.018, -0.085, y - 0.025, z + 0.0178);
+  const ch = part(scene, I('AC-DC GRID CHARGER CONVERTER', 'Ventilated 230 V AC → 48 V DC class converter with LCD', 'Supplies the charging bus from the grid when solar power is not enough.', 'Size for both ports at once (at least about 500 W), with current sharing or ORing against the MPPT output.'), V(0.16, y + 0.085, 0.05));
+  z = device(ch, { x: 0.11, y, w: 0.11, h: 0.2, d: 0.095, mat: M.charcoal, top: ['brown', 'blue', 'gnd'], bot: ['red', 'black'], row: 2 });
+  for (let i = 0; i < 7; i++) box(ch, 0.075, 0.0035, 0.002, M.rubber, 0.11, y - 0.012 - i * 0.008, z + 0.0005);
+  lcd(ch, 0.07, 0.034, 0.11, y + 0.04, z, ['54.4 V', 'GRID STBY'], '#8fc7ff', '#06213d');
+  tag(ch, 'AC-DC CHARGER', 0.09, 0.016, 0.11, y + 0.011, z + 0.001, '#34383f', '#fff');
+  const rl = part(scene, I('Auxiliary Coordination Relay', '24 V DC coil, white DIN relay', 'Lets the PLC enable or inhibit the grid path so PV and grid are coordinated.'), V(0.29, y + 0.065, 0.04));
+  z = device(rl, { x: 0.27, y, w: 0.055, h: 0.16, d: 0.07, mat: M.white, top: ['blue', 'black'], bot: ['brown', 'brown'], row: 2 });
+  tag(rl, 'AUX\nRELAY K1', 0.045, 0.036, 0.27, y + 0.01, z + 0.001);
+  cyl(rl, 0.004, 0.003, M.ledG, 0.27, y - 0.025, z + 0.001, 'z');
+}
+// ---- Row 4 ----
+{
+  const y = 0.622;
+  const rcd = part(scene, I('30mA RCD & MAIN BREAKER', 'Four-pole 30 mA residual current device with main breaker', 'Main AC disconnect; trips on earth leakage to protect users from electric shock.', 'A 230 V single-phase supply only needs 2 poles; confirm the 4-pole choice.'), V(-0.31, y + 0.07, 0.045));
+  let z = device(rcd, { x: -0.245, y, w: 0.16, h: 0.17, d: 0.075, mat: M.white, top: ['brown', 'blue', 'brown', 'blue'], bot: ['brown', 'blue', 'brown', 'blue'], row: 3 });
+  poles(rcd, -0.245, y, 0.16, 0.17, 4, M.white, M.black, z, 'MAIN BREAKER 4P');
+  z = device(rcd, { x: -0.098, y, w: 0.1, h: 0.17, d: 0.075, mat: M.white, top: ['brown', 'blue'], bot: ['brown', 'blue'], row: 3 });
+  box(rcd, 0.026, 0.032, 0.02, M.blue, -0.12, y + 0.008, z + 0.008, 0.003);
+  box(rcd, 0.016, 0.016, 0.012, M.yellow, -0.075, y + 0.016, z + 0.004, 0.003);
+  tag(rcd, 'RCD 30mA', 0.08, 0.018, -0.098, y - 0.043, z + 0.001);
+  [[1, 0.1], [2, 0.255]].forEach(([n, x]) => {
+    const m = part(scene, I(`PORT ${n} 48V 4A CHARGING MODULE`, '48 V DC nominal, 4 A maximum, green status LED', `Regulates charging current for Port ${n} and is enabled by the PLC after payment.`, 'Use a CC/CV charger profile matched to the battery (about 54.6 V for 13S Li-ion, about 58 V for lead-acid).'), V(x + 0.045, y + 0.08, 0.05));
+    const z2 = device(m, { x, y, w: 0.095, h: 0.19, d: 0.09, mat: M.black, top: ['red', 'black', 'blue', 'blue'], bot: ['red', 'black'], row: 3 });
+    for (let i = 0; i < 6; i++) box(m, 0.07, 0.0035, 0.002, M.rubber, x, y + 0.058 - i * 0.008, z2 + 0.0005);
+    const led = cyl(m, 0.007, 0.005, M.ledG, x - 0.022, y - 0.004, z2 + 0.002, 'z');
+    m.userData.led = led;
+    tag(m, 'RUN', 0.026, 0.012, x + 0.012, y - 0.004, z2 + 0.001, '#1c1e22', '#8dffab');
+    tag(m, `PORT ${n}\n48V  4A`, 0.075, 0.04, x, y - 0.042, z2 + 0.001, '#1c1e22', '#fff');
+  });
+}
+// ---- Row 5: terminal blocks + PE bar ----
+{
+  const y = 0.375;
+  const tb = part(scene, I('DIN-Rail TERMINAL BLOCKS', 'Grey (signal), blue (neutral), red (DC +), black (DC −), green/yellow (PE)', 'Single labelled point where field cables meet internal wiring.'), V(-0.33, y + 0.04, 0.025));
+  const seq = [...Array(7).fill('tbGrey'), ...Array(4).fill('blue'), ...Array(5).fill('red'), ...Array(5).fill('black'), ...Array(4).fill('gnd'), ...Array(3).fill('tbGrey')];
+  const pitch = 0.0215, x0 = -pitch * (seq.length - 1) / 2;
+  seq.forEach((c, i) => {
+    const x = x0 + i * pitch, mat = c === 'gnd' ? M.gnd : M[c];
+    box(tb, 0.019, 0.09, 0.045, mat, x, y, BZ + 0.035, 0.002);
+    box(tb, 0.019, 0.045, 0.06, mat, x, y, BZ + 0.042, 0.002);
+    for (const s of [-1, 1]) cyl(tb, 0.0055, 0.003, M.steel, x, y + s * 0.033, BZ + 0.059, 'z', 10);
+    tag(tb, String(i + 1), 0.014, 0.012, x, y, BZ + 0.0728);
+    const wc = c === 'tbGrey' ? (i % 2 ? 'blue' : 'brown') : c;
+    leads(tb, [x], y + 0.045, DUCT_Y[4], BZ + 0.042, [wc], 0.0036);
+  });
+  for (const x of [x0 - 0.022, -x0 + 0.022]) box(tb, 0.018, 0.075, 0.055, M.charcoal, x, y, BZ + 0.039, 0.003);
+
+  const pe = part(scene, I('COMMON COPPER PE GROUND BAR', 'Perforated copper busbar on insulating stand-offs, green/yellow earth wires bolted along it', 'Common earth point for the enclosure, door, SPDs and equipment; connects to the site earth electrode.'), V(0.33, 0.262, 0.0));
+  const by = 0.262, bz = BZ + 0.05;
+  box(pe, 0.64, 0.034, 0.012, M.copper, 0, by, bz, 0.002);
+  for (const x of [-0.3, 0.3]) { cyl(pe, 0.017, 0.044, M.orange, x, by, BZ + 0.022, 'z'); cyl(pe, 0.009, 0.007, M.steel, x, by, bz + 0.009, 'z', 6); }
+  for (let i = 0; i < 20; i++) {
+    const x = -0.26 + i * 0.0273;
+    cyl(pe, 0.0055, 0.002, M.rubber, x, by, bz + 0.0065, 'z', 12);
+    if (i % 2 === 0) {
+      cyl(pe, 0.0075, 0.007, M.brass, x, by, bz + 0.01, 'z', 6);
+      const dx = (i % 4 ? 0.03 : -0.025);
+      tube(pe, [V(x, by, bz + 0.012), V(x, by - 0.028, bz + 0.03), V(x + dx * 0.6, by - 0.065, bz + 0.03), V(x + dx, DUCT_Y[5] + 0.02, BZ + 0.05), V(x + dx, DUCT_Y[5], BZ + 0.02)], 0.0045, M.gnd, 30, 7);
+    }
+  }
+  tag(pe, '⏚ PE', 0.05, 0.022, -0.34, 0.225, BZ + 0.002);
+  // main earth tail to enclosure stud
+  tube(pe, [V(0.3, by, bz + 0.015), V(0.37, 0.24, 0.06), V(0.43, 0.16, 0.1), V(0.47, 0.19, 0.14)], 0.0065, M.gnd, 40, 8);
+  cyl(pe, 0.011, 0.016, M.brass, 0.474, 0.19, 0.14, 'x', 6);
+}
+
+// feeder bundles from the roof glands and side glands into the ducts
+const feed = part(scene, I('Colour-Coded Field Wiring', 'Red / black (DC), brown / blue (AC L / N), green-yellow (PE)', 'Incoming PV, grid and outgoing port cables routed to their devices.'));
+[[-0.345, 'red'], [-0.315, 'black'], [-0.195, 'brown'], [-0.17, 'blue'], [-0.15, 'gnd']].forEach(([x, c]) =>
+  tube(feed, [V(x, 1.775, 0), V(x, 1.755, -0.005), V(x, 1.725, BZ + 0.062), V(x - 0.005, 1.7, BZ + 0.025)], 0.0055, WIRE[c], 30, 8));
+for (const s of [-1, 1]) for (const [dy, c] of [[0.008, 'red'], [-0.008, 'black']])
+  tube(feed, [V(s * 0.478, 0.43 + dy, 0.11), V(s * 0.45, 0.43 + dy, 0.08), V(s * 0.43, 0.45 + dy, 0), V(s * 0.405, 0.5 + dy, BZ + 0.03)], 0.0055, WIRE[c], 30, 8);
+
+for (const s of [-1, 1]) cyl(feed, 0.024, 0.016, M.steel, s * 0.472, 0.43, 0.11, 'x', 6);
+
+// ---------- component pins ----------
+const pinLayer = document.getElementById('pins');
+components.forEach((c, i) => {
+  const b = document.createElement('button');
+  b.className = 'pin'; b.textContent = i + 1; b.title = c.info.title;
+  b.setAttribute('aria-label', c.info.title);
+  b.addEventListener('click', () => pinCard(c.group, c.anchor));
+  pinLayer.appendChild(b);
+  c.el = b;
+});
+
+// ==================================================================
+// HMI telemetry (simulated)
+// ==================================================================
+let eStopped = false;
+function drawHMI(t) {
+  const g = hmiCanvas.getContext('2d'), W = 800, H = 500;
+  const sun = 0.5 + 0.5 * Math.cos(t / 14);                 // cloud cycle
+  const i1 = eStopped ? 0 : 3.9 + 0.06 * Math.sin(t * 1.3);
+  const i2 = eStopped ? 0 : 3.6 + 0.08 * Math.cos(t * 0.9);
+  const load = 54.2 * (i1 + i2);
+  const pvAvail = 90 + 780 * sun;
+  const pvP = Math.min(pvAvail, load);
+  const gridP = Math.max(0, load - pvAvail);
+  const pvV = 96 + 6 * sun + 0.4 * Math.sin(t * 2);
+  const rr = (x, y, w, h, fill) => { g.fillStyle = fill; g.beginPath(); g.roundRect(x, y, w, h, 14); g.fill(); };
+  g.fillStyle = '#e8eef4'; g.fillRect(0, 0, W, H);
+  g.fillStyle = eStopped ? '#b71c1c' : '#0e3f73'; g.fillRect(0, 0, W, 66);
+  text(g, eStopped ? 'EMERGENCY STOP — OUTPUTS OFF' : 'SOLAR DUAL-PORT CHARGER', 300, 34, 32, '#fff', 800, 560);
+  text(g, new Date().toLocaleTimeString('en-PH', { hour12: false }), 708, 34, 28, '#fff', 600);
+  rr(16, 82, 376, 150, '#fff'); rr(408, 82, 376, 150, '#fff');
+  text(g, 'SOLAR PV', 204, 106, 25, '#b26a00', 800);
+  text(g, `${pvV.toFixed(1)} V   ${(pvP / pvV).toFixed(1)} A`, 204, 154, 42, '#111', 800, 350);
+  text(g, `${pvP.toFixed(0)} W used`, 204, 204, 25, '#555', 600);
+  text(g, 'UTILITY GRID', 596, 106, 25, '#1565c0', 800);
+  text(g, '230 V  60 Hz', 596, 154, 42, '#111', 800, 350);
+  text(g, gridP > 1 ? `ASSISTING ${gridP.toFixed(0)} W` : 'AVAILABLE · STANDBY', 596, 204, 25, gridP > 1 ? '#c76a00' : '#2e7d32', 700, 350);
+  [[1, i1, 0.62, 16], [2, i2, 0.38, 408]].forEach(([n, a, soc, x]) => {
+    rr(x, 248, 376, 190, '#fff');
+    text(g, `PORT ${n} · 48V / 4A`, x + 188, 276, 26, '#222', 800);
+    text(g, eStopped ? 'STOPPED' : 'CHARGING', x + 188, 316, 32, eStopped ? '#c62828' : '#2e7d32', 800);
+    text(g, `${eStopped ? '0.0' : '54.2'} V   ${a.toFixed(2)} A`, x + 188, 358, 30, '#111', 700);
+    const s = (soc + (t % 600) / 4000) % 1;
+    rr(x + 24, 386, 328, 22, '#dfe5ec'); rr(x + 24, 386, 328 * s, 22, eStopped ? '#9e9e9e' : '#43a047');
+    text(g, `est. battery ${(s * 100).toFixed(0)}%`, x + 188, 424, 20, '#666', 600);
+  });
+  text(g, 'Insert ₱1 · ₱5 · ₱10 · ₱20 in the slot for your port', W / 2, 470, 25, '#33485e', 700, 760);
+  hmiTex.needsUpdate = true;
+}
+const chargeLeds = [];
+scene.traverse((o) => { if (o.userData.led) chargeLeds.push(o.userData.led); });
+const ledOff = std(0xff3b30, 0.3, 0, { emissive: 0xd01005, emissiveIntensity: 1.4 });
+
+function toggleEStop() {
+  eStopped = !eStopped;
+  estopCaps.forEach((c) => (c.position.z = eStopped ? -0.012 : 0));
+  clearHighlight();
+  chargeLeds.forEach((l) => (l.material = eStopped ? ledOff : M.ledG));
+  if (pinned) highlight(pinned.group);
+  drawHMI(performance.now() / 1000);
+}
+
+// ==================================================================
+// Door + camera animation
+// ==================================================================
+const slider = document.getElementById('angle');
+const angleOut = document.getElementById('angleOut');
+const btnDoor = document.getElementById('btnDoor');
+let doorAngle = 0, doorTween = null, camTween = null, dirty = true;
+const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+
+function applyDoor(a) {
+  doorAngle = a;
+  doorPivot.rotation.y = THREE.MathUtils.degToRad(a);
+  updateDoorLinks();
+  slider.value = Math.round(a);
+  angleOut.textContent = Math.round(a) + '°';
+  dirty = true;
+}
+function setDoorButton(target) { btnDoor.textContent = target > 5 ? 'Close Door' : 'Open Door'; }
+function moveDoor(target) {
+  doorTween = { from: doorAngle, to: target, t0: performance.now(), dur: 500 + Math.abs(target - doorAngle) * 9 };
+  setDoorButton(target);
+}
+function toggleDoor() {
+  const goingTo = doorTween ? doorTween.to : doorAngle;
+  moveDoor(goingTo > 5 ? 0 : MAX_DOOR);
+}
+slider.addEventListener('input', () => { doorTween = null; applyDoor(+slider.value); setDoorButton(doorAngle); });
+btnDoor.addEventListener('click', toggleDoor);
+
+function viewPose(name) {
+  const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const narrow = innerWidth < 700;
+  const cfg = {
+    closed: { target: V(0, 1.06, 0.1), dir: V(0, 0.05, 1), w: 1.6, h: 2.5 },
+    open: { target: V(0.17, 1.04, 0.15), dir: V(-0.2, 0.09, 1), w: 1.85, h: 2.5 },
+    home: { target: V(0, 1.03, 0), dir: V(-0.42, 0.2, 1), w: 1.75, h: 2.55 },
+  }[name];
+  const h = cfg.h * (innerHeight < 600 || narrow ? 1.28 : 1.12);
+  const dist = Math.max(h / 2 / t, cfg.w / 2 / (t * camera.aspect)) + 0.3;
+  if (narrow) cfg.target.y -= 0.16;
+  return { pos: cfg.dir.clone().normalize().multiplyScalar(dist).add(cfg.target), target: cfg.target.clone() };
+}
+function goView(name, instant) {
+  const p = viewPose(name);
+  if (instant) { camera.position.copy(p.pos); controls.target.copy(p.target); controls.update(); dirty = true; return; }
+  camTween = { p0: camera.position.clone(), t0v: controls.target.clone(), ...p, t0: performance.now() };
+}
+controls.addEventListener('start', () => (camTween = null));
+controls.addEventListener('change', () => (dirty = true));
+document.getElementById('btnClosed').onclick = () => { unpin(); moveDoor(0); goView('closed'); };
+document.getElementById('btnOpen').onclick = () => { unpin(); moveDoor(MAX_DOOR); goView('open'); };
+document.getElementById('btnReset').onclick = () => { unpin(); goView('home'); };
+let showPins = true;
+const btnPins = document.getElementById('btnPins');
+btnPins.onclick = () => {
+  showPins = !showPins;
+  btnPins.textContent = (showPins ? 'Hide' : 'Show') + ' Component Pins';
+  btnPins.classList.toggle('on', showPins);
+  btnPins.setAttribute('aria-pressed', showPins);
+  pinLayer.style.display = showPins ? '' : 'none';
+  dirty = true;
+};
+
+// ==================================================================
+// Hover / click pop-ups
+// ==================================================================
+const card = document.getElementById('card');
+const cardAction = card.querySelector('.action');
+const ray = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+let hovered = null, pinned = null, swapped = [];
+const hiCache = new Map();
+
+function hiMat(m) {
+  if (!hiCache.has(m)) {
+    const c = m.clone();
+    if (c.emissive) {
+      if (m.emissiveIntensity > 0.5 && m.emissive.getHex()) c.emissiveIntensity *= 1.4;
+      else { c.emissive.set(0x2f7fe0); c.emissiveIntensity = 0.22; c.emissiveMap = null; }
+    } else c.color.set(0xd6e8ff);
+    hiCache.set(m, c);
+  }
+  return hiCache.get(m);
+}
+function clearHighlight() { swapped.forEach(([o, m]) => (o.material = m)); swapped = []; }
+function highlight(group) {
+  clearHighlight();
+  if (!group) return;
+  // highlight every copy sharing this info (front + inner door face)
+  scene.traverse((g) => {
+    if (g.userData.info !== group.userData.info) return;
+    g.traverse((o) => { if (o.isMesh) { swapped.push([o, o.material]); o.material = hiMat(o.material); } });
+  });
+}
+function infoGroup(o) {
+  while (o && !o.userData.info) o = o.parent;
+  return o;
+}
+function pick(x, y) {
+  mouse.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const hit = ray.intersectObjects(scene.children, true).find((h) => h.object !== floor);
+  return hit ? { group: infoGroup(hit.object), point: hit.point } : null;
+}
+function fillCard(info, isPinned) {
+  card.querySelector('h2').textContent = info.title;
+  card.querySelector('.spec').textContent = info.spec;
+  const a = card.querySelector('.assumed');
+  a.textContent = info.assumed ? 'Design note: ' + info.assumed : '';
+  a.style.display = info.assumed ? '' : 'none';
+  card.querySelector('.role').textContent = info.role;
+  card.querySelector('.hint').textContent = isPinned ? 'Pinned · press × or Esc to close' : info.door ? 'Click to open / close' : 'Click to pin this message';
+  cardAction.classList.toggle('show', !!(info.estop || (info.door && isPinned)));
+  cardAction.textContent = info.estop ? 'Press / Release E-Stop (demo)' : 'Open / Close Door';
+  card.classList.toggle('pinned', isPinned);
+  card.style.display = 'block';
+}
+function placeCard(x, y) {
+  const w = card.offsetWidth, h = card.offsetHeight;
+  let left = x + 18, top = y + 14;
+  if (left + w > innerWidth - 8) left = x - w - 18;
+  if (top + h > innerHeight - 80) top = y - h - 14;
+  card.style.left = Math.max(8, Math.min(left, innerWidth - w - 8)) + 'px';
+  card.style.top = Math.max(8, Math.min(top, innerHeight - h - 8)) + 'px';
+}
+function pinCard(group, anchor, localPoint) {
+  if (!anchor) { anchor = new THREE.Object3D(); group.add(anchor); anchor.position.copy(localPoint); anchor.userData.temp = true; }
+  unpin();
+  pinned = { group, anchor };
+  highlight(group);
+  fillCard(group.userData.info, true);
+  dirty = true;
+}
+function unpin() {
+  if (pinned?.anchor.userData.temp) pinned.anchor.removeFromParent();
+  pinned = null; hovered = null;
+  card.style.display = 'none';
+  clearHighlight();
+}
+card.querySelector('.close').onclick = unpin;
+cardAction.onclick = () => (pinned.group.userData.info.estop ? toggleEStop() : toggleDoor());
+addEventListener('keydown', (e) => { if (e.key === 'Escape') unpin(); });
+
+let down = null, lastMove = null;
+const el = renderer.domElement;
+el.addEventListener('pointerdown', (e) => (down = { x: e.clientX, y: e.clientY }));
+el.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') lastMove = { x: e.clientX, y: e.clientY, buttons: e.buttons }; });
+el.addEventListener('pointerleave', () => { lastMove = null; if (!pinned) unpin(); });
+el.addEventListener('pointerup', (e) => {
+  if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6 || e.button !== 0) return;
+  const hit = pick(e.clientX, e.clientY);
+  if (!hit || !hit.group) { unpin(); return; }
+  const info = hit.group.userData.info;
+  if (info.door) {
+    toggleDoor();
+    if (!info.card) { unpin(); return; }
+  }
+  pinCard(hit.group, null, hit.group.worldToLocal(hit.point.clone()));
+});
+function processHover() {
+  if (!lastMove) return;
+  const { x, y, buttons } = lastMove;
+  lastMove = null;
+  if (pinned || buttons) return;
+  const hit = pick(x, y);
+  const g = hit?.group || null;
+  el.style.cursor = g ? 'pointer' : 'grab';
+  if (g !== hovered) {
+    hovered = g;
+    highlight(g);
+    if (g) fillCard(g.userData.info, false); else card.style.display = 'none';
+  }
+  if (g) placeCard(x, y);
+}
+
+// ---------- pin projection with occlusion ----------
+const wp = V(0, 0, 0);
+let lastOcclusion = 0;
+function project(obj) {
+  obj.getWorldPosition(wp);
+  const p = wp.clone().project(camera);
+  return { x: (p.x + 1) / 2 * innerWidth, y: (1 - p.y) / 2 * innerHeight, z: p.z };
+}
+function updatePins(now) {
+  const test = now - lastOcclusion > 140 && !camTween && !doorTween;
+  if (test) { lastOcclusion = now; scene.updateMatrixWorld(); }
+  for (const c of components) {
+    const s = project(c.anchor);
+    c.el.style.left = s.x + 'px';
+    c.el.style.top = s.y + 'px';
+    if (test) {
+      const dir = wp.clone().sub(camera.position);
+      const dist = dir.length();
+      ray.set(camera.position, dir.normalize());
+      const hit = ray.intersectObjects(scene.children, true)[0];
+      c.visible = s.z < 1 && (!hit || hit.distance > dist - 0.03 || infoGroup(hit.object) === c.group);
+    }
+    c.el.style.display = c.visible ? '' : 'none';
+  }
+  if (test) dirty = false;
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  dirty = true;
+});
+
+// ---------- main loop ----------
+applyDoor(0);
+goView('closed', true);
+drawHMI(0);
+setInterval(() => drawHMI(performance.now() / 1000), 700);
+document.getElementById('loading').remove();
+
+renderer.setAnimationLoop(() => {
+  const now = performance.now();
+  if (doorTween) {
+    const k = Math.min(1, (now - doorTween.t0) / doorTween.dur);
+    applyDoor(doorTween.from + (doorTween.to - doorTween.from) * ease(k));
+    if (k === 1) doorTween = null;
+  }
+  if (camTween) {
+    const k = Math.min(1, (now - camTween.t0) / 1100), e = ease(k);
+    camera.position.lerpVectors(camTween.p0, camTween.pos, e);
+    controls.target.lerpVectors(camTween.t0v, camTween.target, e);
+    dirty = true;
+    if (k === 1) camTween = null;
+  }
+  controls.update();
+  processHover();
+  if (showPins && (dirty || camTween || doorTween)) updatePins(now);
+  if (pinned) {
+    const s = project(pinned.anchor);
+    if (innerWidth < 700) { card.style.left = '8px'; card.style.top = '52px'; }
+    else placeCard(s.x, s.y);
+  }
+  renderer.render(scene, camera);
+});
+window.__app = { THREE, scene, camera, controls, components, moveDoor, goView, project };
+</script>
+</body>
+</html>
